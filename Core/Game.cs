@@ -14,6 +14,8 @@ public sealed class Game
     public Phase Phase { get; private set; }
     public long Score { get; private set; }
     public int Lines { get; private set; }
+    public IReadOnlyList<int> ClearingRows { get; private set; } = Array.Empty<int>();
+    public bool IsClearing => ClearingRows.Count > 0;
     public int Level => 1 + Lines / 10;
     public int IntervalMs => Math.Max(100, 700 - Math.Min(Level - 1, 10) * 60);
     public Shape? Cell(int x, int y) => board[y,x];
@@ -36,6 +38,7 @@ public sealed class Game
         Phase = original.Phase;
         Score = original.Score;
         Lines = original.Lines;
+        ClearingRows = original.ClearingRows.ToArray();
     }
     public Game Copy() => new(this);
 
@@ -58,6 +61,7 @@ public sealed class Game
 
     public void Apply(Move move)
     {
+        if (IsClearing) return;
         if (Phase == Phase.Over) return;
         if (move == Move.Pause)
         {
@@ -80,20 +84,38 @@ public sealed class Game
     private void Lock()
     {
         foreach (var (x,y) in Active.Cells()) board[y,x] = Active.Shape;
+        ClearingRows = FullRows();
+        if (IsClearing) return;
+        Spawn();
+    }
+    public void ClearLines()
+    {
+        if (!IsClearing) return;
+        var clear = ClearingRows.ToHashSet();
         int dest = Height - 1;
         for (int row = Height - 1; row >= 0; row--)
         {
-            bool full = true;
-            for (int x = 0; x < Width; x++) full &= board[row,x].HasValue;
-            if (full) continue;
+            if (clear.Contains(row)) continue;
             for (int x = 0; x < Width; x++) board[dest,x] = board[row,x];
             dest--;
         }
-        int cleared = dest + 1;
-        for (int row = 0; row < cleared; row++)
+        int cleared = ClearingRows.Count;
+        for (int row = 0; row <= dest; row++)
         for (int x = 0; x < Width; x++) board[row,x] = null;
         Lines += cleared;
         Score += scoring.Points(cleared);
+        ClearingRows = Array.Empty<int>();
         Spawn();
+    }
+    private int[] FullRows()
+    {
+        var rows = new List<int>();
+        for (int row = 0; row < Height; row++)
+        {
+            bool full = true;
+            for (int x = 0; x < Width; x++) full &= board[row,x].HasValue;
+            if (full) rows.Add(row);
+        }
+        return rows.ToArray();
     }
 }

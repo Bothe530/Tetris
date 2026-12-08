@@ -35,8 +35,9 @@
     private DotNetObjectReference<Play>? handle;
     private readonly CancellationTokenSource stop = new();
     private Task? loop;
-    private long last, best;
+    private long last, best, clearStart;
     private string message = "";
+    private const int ClearDelayMs = 300;
     private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1,int.MaxValue)), new StandardScore());
     protected override void OnInitialized() => (best, message) = Records.Update(0);
     protected override async Task OnAfterRenderAsync(bool first)
@@ -54,6 +55,18 @@
         {
             while (await timer.WaitForNextTickAsync(stop.Token))
             {
+                if (game.IsClearing)
+                {
+                    if (Stopwatch.GetElapsedTime(clearStart).TotalMilliseconds >= ClearDelayMs)
+                    {
+                        long before = game.Score;
+                        game.ClearLines();
+                        if (game.Score != before) (best, message) = Records.Update(game.Score);
+                        last = Stopwatch.GetTimestamp();
+                        StateHasChanged();
+                    }
+                    continue;
+                }
                 if (game.Phase != Phase.Playing || Stopwatch.GetElapsedTime(last).TotalMilliseconds < game.IntervalMs) continue;
                 last = Stopwatch.GetTimestamp();
                 Act(Move.Down);
@@ -71,10 +84,12 @@
     private void Toggle() => Act(Move.Pause);
     private void Act(Move move)
     {
+        bool wasClearing = game.IsClearing;
         long before = game.Score;
         game.Apply(move);
         if (game.Score != before) (best, message) = Records.Update(game.Score);
         if (move is Move.Pause or Move.Drop) last = Stopwatch.GetTimestamp();
+        if (!wasClearing && game.IsClearing) clearStart = Stopwatch.GetTimestamp();
     }
     [JSInvokable]
     public void Input(string key)
@@ -88,8 +103,13 @@
     {
         var result = new string?[Game.Width * Game.Height];
         for (int y = 0; y < Game.Height; y++)
-        for (int x = 0; x < Game.Width; x++) result[y * Game.Width + x] = game.Cell(x,y)?.ToString();
-        if (game.Phase != Phase.Over)
+        for (int x = 0; x < Game.Width; x++)
+        {
+            var color = game.Cell(x,y)?.ToString();
+            if (color != null && game.ClearingRows.Contains(y)) color += " clearing";
+            result[y * Game.Width + x] = color;
+        }
+        if (game.Phase != Phase.Over && !game.IsClearing)
             foreach (var (x,y) in game.Active.Cells()) result[y * Game.Width + x] = game.Active.Shape.ToString();
         return result;
     }
