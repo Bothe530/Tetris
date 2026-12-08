@@ -19,6 +19,7 @@ public class GameTests
             Assert.Equal(x, game.Active.X);
             game.Apply(Move.Drop);
         }
+        game.ClearLines();
     }
 
     [Fact] public void CannotMoveThroughWall()
@@ -111,6 +112,34 @@ public class GameTests
             Assert.Equal(game.Active,copy.Active);
             Assert.Equal(game.Next,copy.Next);
             copy.Apply(Move.Drop);
+        }
+    }
+
+    [Fact] public void FullRowsWaitForClearLines()
+    {
+        var game = Start();
+        for (int x = 0; x < Game.Width; x += 2)
+        {
+            while (game.Active.X != x) game.Apply(game.Active.X < x ? Move.Right : Move.Left);
+            game.Apply(Move.Drop);
+        }
+        Assert.True(game.IsClearing);
+        Assert.Equal(2, game.ClearingRows.Count);
+        Assert.Equal(0, game.Lines);
+        game.ClearLines();
+        Assert.False(game.IsClearing);
+        Assert.Equal(2, game.Lines);
+        Assert.Equal(200, game.Score);
+    }
+
+    [Fact] public void SevenBagDealsEveryShapeOncePerRound()
+    {
+        var source = new RandomPieces(42);
+        for (int round = 0; round < 3; round++)
+        {
+            var seen = new HashSet<Shape>();
+            for (int i = 0; i < 7; i++) seen.Add(source.Next());
+            Assert.Equal(7, seen.Count);
         }
     }
 }
