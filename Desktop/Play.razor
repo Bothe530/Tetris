@@ -1,0 +1,109 @@
+@implements IAsyncDisposable
+@inject Records Records
+@inject IJSRuntime JS
+<main @ref="surface" tabindex="0">
+<header><h1>俄罗斯方块</h1><button @onclick="Restart">重新开始</button></header>
+<section><div class="arena">
+<div class="board" aria-label="12 列 16 行棋盘">
+@foreach (var color in BoardView())
+{
+    <i class="@color"></i>
+}
+</div>
+@if (game.Phase != Phase.Playing)
+{
+    <div class="overlay">@(game.Phase == Phase.Over ? "游戏结束" : "已暂停")</div>
+}
+</div>
+<aside><small>下一个方块</small><div class="preview">
+@foreach (var color in Preview())
+{
+    <i class="@color"></i>
+}
+</div>
+<small>得分 · HEX</small><strong>0x@(game.Score.ToString("X"))</strong>
+<small>最高分 · HEX</small><b>0x@(best.ToString("X"))</b>
+<small>等级</small><b>@game.Level</b><small>已消行</small><b>@game.Lines</b>
+<button disabled="@(game.Phase == Phase.Over)" @onclick="Toggle">@(game.Phase == Phase.Paused ? "继续" : "暂停")</button></aside></section>
+<footer>← → 移动　 ↑ 旋转　 ↓ 加速下落　 空格 落到底　 P 暂停</footer>
+@if (message.Length > 0) { <p role="status">@message</p> }
+</main>
+
+@code {
+    private Game game = NewGame();
+    private ElementReference surface;
+    private DotNetObjectReference<Play>? handle;
+    private readonly CancellationTokenSource stop = new();
+    private Task? loop;
+    private long last, best;
+    private string message = "";
+    private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1,int.MaxValue)), new StandardScore());
+    protected override void OnInitialized() => (best, message) = Records.Update(0);
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        handle = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("tetrisKeys", surface, handle);
+        last = Stopwatch.GetTimestamp();
+        loop = RunClock();
+    }
+    private async Task RunClock()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop.Token))
+            {
+                if (game.Phase != Phase.Playing || Stopwatch.GetElapsedTime(last).TotalMilliseconds < game.IntervalMs) continue;
+                last = Stopwatch.GetTimestamp();
+                Act(Move.Down);
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+    private void Restart()
+    {
+        (best, message) = Records.Update(game.Score);
+        game = NewGame();
+        last = Stopwatch.GetTimestamp();
+    }
+    private void Toggle() => Act(Move.Pause);
+    private void Act(Move move)
+    {
+        long before = game.Score;
+        game.Apply(move);
+        if (game.Score != before) (best, message) = Records.Update(game.Score);
+        if (move is Move.Pause or Move.Drop) last = Stopwatch.GetTimestamp();
+    }
+    [JSInvokable]
+    public void Input(string key)
+    {
+        Move? action = key switch {
+            "ArrowLeft" => Move.Left, "ArrowRight" => Move.Right, "ArrowUp" => Move.Rotate,
+            "ArrowDown" => Move.Down, "Space" => Move.Drop, "KeyP" => Move.Pause, _ => null };
+        if (action.HasValue) { Act(action.Value); StateHasChanged(); }
+    }
+    private string?[] BoardView()
+    {
+        var result = new string?[Game.Width * Game.Height];
+        for (int y = 0; y < Game.Height; y++)
+        for (int x = 0; x < Game.Width; x++) result[y * Game.Width + x] = game.Cell(x,y)?.ToString();
+        if (game.Phase != Phase.Over)
+            foreach (var (x,y) in game.Active.Cells()) result[y * Game.Width + x] = game.Active.Shape.ToString();
+        return result;
+    }
+    private string?[] Preview()
+    {
+        var result = new string?[16];
+        foreach (var (x,y) in new Piece(game.Next,0,0).Cells()) result[y * 4 + x] = game.Next.ToString();
+        return result;
+    }
+    public async ValueTask DisposeAsync()
+    {
+        stop.Cancel();
+        if (loop != null) await loop;
+        stop.Dispose();
+        handle?.Dispose();
+    }
+}
