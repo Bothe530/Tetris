@@ -11,16 +11,48 @@ public interface IPieceSource
 // Store the generator state explicitly so a copied game has the same future pieces.
 public sealed class RandomPieces : IPieceSource
 {
+    private static readonly Shape[] AllShapes = [Shape.I, Shape.O, Shape.T, Shape.S, Shape.Z, Shape.J, Shape.L];
     private uint state;
-    public RandomPieces(uint seed) => state = seed == 0 ? 1 : seed;
+    private Shape[] bag;
+    private int index;
+
+    public RandomPieces(uint seed)
+    {
+        state = seed == 0 ? 1 : seed;
+        bag = AllShapes;
+        index = bag.Length;
+    }
+    private RandomPieces(uint state, Shape[] bag, int index)
+    {
+        this.state = state;
+        this.bag = bag;
+        this.index = index;
+    }
+
     public Shape Next()
+    {
+        if (index >= bag.Length)
+        {
+            bag = (Shape[])AllShapes.Clone();
+            for (int i = bag.Length - 1; i > 0; i--)
+            {
+                int j = (int)(Step() % (uint)(i + 1));
+                (bag[i], bag[j]) = (bag[j], bag[i]);
+            }
+            index = 0;
+        }
+        return bag[index++];
+    }
+
+    public IPieceSource Copy() => new RandomPieces(state, (Shape[])bag.Clone(), index);
+
+    private uint Step()
     {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
-        return (Shape)(state % 7);
+        return state;
     }
-    public IPieceSource Copy() => new RandomPieces(state);
 }
 
 public interface IScoreRule
