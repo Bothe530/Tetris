@@ -2,52 +2,79 @@
 @inject Records Records
 @inject IJSRuntime JS
 <main @ref="surface" tabindex="0">
-<header><h1>俄罗斯方块</h1><button @onclick="Restart">重新开始</button></header>
-<section><div class="arena">
-<div class="board" aria-label="12 列 16 行棋盘">
-@foreach (var color in BoardView())
-{
-    <i class="@color"></i>
-}
-</div>
-@if (game.Phase != Phase.Playing)
-{
-    <div class="overlay">@(game.Phase == Phase.Over ? "游戏结束" : "已暂停")</div>
-}
-</div>
-<aside><small>下一个方块</small><div class="preview">
-@foreach (var color in Preview())
-{
-    <i class="@color"></i>
-}
-</div>
-<small>得分 · HEX</small><strong>0x@(game.Score.ToString("X"))</strong>
-<small>最高分 · HEX</small><b>0x@(best.ToString("X"))</b>
-<small>等级</small><b>@game.Level</b><small>已消行</small><b>@game.Lines</b>
-<button disabled="@(game.Phase == Phase.Over)" @onclick="Toggle">@(game.Phase == Phase.Paused ? "继续" : "暂停")</button></aside></section>
-<footer>← → 移动　 ↑ 旋转　 ↓ 加速下落　 空格 落到底　 P 暂停</footer>
-@if (message.Length > 0) { <p role="status">@message</p> }
+    <header>
+        <h1>俄罗斯方块 · 双人对战</h1>
+        <label class="target">先消 <input type="number" min="1" @bind="target" /> 行获胜</label>
+        <button @onclick="Restart">重新开始</button>
+    </header>
+
+    <section class="players">
+        @for (int p = 0; p < games.Length; p++)
+        {
+            var game = games[p];
+            var id = p + 1;
+            <div class="player">
+                <h2>@names[p]</h2>
+                <div class="arena">
+                    <div class="board" aria-label="12 列 16 行棋盘">
+                        @foreach (var color in BoardView(game))
+                        {
+                            <i class="@color"></i>
+                        }
+                    </div>
+                    @if (Overlay(game, id) is string text)
+                    {
+                        <div class="overlay">@text</div>
+                    }
+                </div>
+                <aside class="meta">
+                    <small>下一个方块</small>
+                    <div class="preview">
+                        @foreach (var color in Preview(game))
+                        {
+                            <i class="@color"></i>
+                        }
+                    </div>
+                    <small>得分 · HEX</small><strong>0x@(game.Score.ToString("X"))</strong>
+                    <small>等级</small><b>@game.Level</b>
+                    <small>已消行 / @target 行</small><b>@game.Lines</b>
+                </aside>
+            </div>
+        }
+    </section>
+
+    <footer>玩家1：A D 移动　W 旋转　S 下落　C 落底　｜　玩家2：← → 移动　↑ 旋转　↓ 下落　空格 落底　｜　P 暂停</footer>
+    @if (message.Length > 0) { <p role="status">@message</p> }
 </main>
 
 @code {
-    private Game game = NewGame();
+    private Game[] games = [NewGame(), NewGame()];
+    private string[] names = ["玩家 1", "玩家 2"];
+    private long[] lasts = new long[2];
+    private long[] clearStarts = new long[2];
+    private int target = 10;
+    private int? winner;
     private ElementReference surface;
     private DotNetObjectReference<Play>? handle;
     private readonly CancellationTokenSource stop = new();
     private Task? loop;
-    private long last, best, clearStart;
+    private long best;
     private string message = "";
     private const int ClearDelayMs = 300;
-    private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1,int.MaxValue)), new StandardScore());
+
+    private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1, int.MaxValue)), new StandardScore());
+
     protected override void OnInitialized() => (best, message) = Records.Update(0);
+
     protected override async Task OnAfterRenderAsync(bool first)
     {
         if (!first) return;
         handle = DotNetObjectReference.Create(this);
         await JS.InvokeVoidAsync("tetrisKeys", surface, handle);
-        last = Stopwatch.GetTimestamp();
+        ResetTimers();
         loop = RunClock();
     }
+
     private async Task RunClock()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(30));
@@ -55,70 +82,119 @@
         {
             while (await timer.WaitForNextTickAsync(stop.Token))
             {
-                if (game.IsClearing)
-                {
-                    if (Stopwatch.GetElapsedTime(clearStart).TotalMilliseconds >= ClearDelayMs)
-                    {
-                        long before = game.Score;
-                        game.ClearLines();
-                        if (game.Score != before) (best, message) = Records.Update(game.Score);
-                        last = Stopwatch.GetTimestamp();
-                        StateHasChanged();
-                    }
-                    continue;
-                }
-                if (game.Phase != Phase.Playing || Stopwatch.GetElapsedTime(last).TotalMilliseconds < game.IntervalMs) continue;
-                last = Stopwatch.GetTimestamp();
-                Act(Move.Down);
-                StateHasChanged();
+                if (winner.HasValue) continue;
+                bool changed = false;
+                for (int p = 0; p < games.Length; p++) changed |= Tick(p);
+                if (changed) StateHasChanged();
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
     }
-    private void Restart()
+
+    private bool Tick(int p)
     {
-        (best, message) = Records.Update(game.Score);
-        game = NewGame();
-        last = Stopwatch.GetTimestamp();
+        var game = games[p];
+        if (game.IsClearing)
+        {
+            if (Stopwatch.GetElapsedTime(clearStarts[p]).TotalMilliseconds >= ClearDelayMs)
+            {
+                long before = game.Score;
+                game.ClearLines();
+                if (game.Score != before) (best, message) = Records.Update(game.Score);
+                lasts[p] = Stopwatch.GetTimestamp();
+                CheckWinner();
+                return true;
+            }
+            return false;
+        }
+        if (game.Phase != Phase.Playing || Stopwatch.GetElapsedTime(lasts[p]).TotalMilliseconds < game.IntervalMs) return false;
+        lasts[p] = Stopwatch.GetTimestamp();
+        Act(p, Move.Down);
+        return true;
     }
-    private void Toggle() => Act(Move.Pause);
-    private void Act(Move move)
+
+    private void Act(int p, Move move)
     {
+        var game = games[p];
         bool wasClearing = game.IsClearing;
         long before = game.Score;
         game.Apply(move);
         if (game.Score != before) (best, message) = Records.Update(game.Score);
-        if (move is Move.Pause or Move.Drop) last = Stopwatch.GetTimestamp();
-        if (!wasClearing && game.IsClearing) clearStart = Stopwatch.GetTimestamp();
+        if (move is Move.Pause or Move.Drop) ResetTimers();
+        if (!wasClearing && game.IsClearing) clearStarts[p] = Stopwatch.GetTimestamp();
     }
-    [JSInvokable]
-    public void Input(string key)
+
+    private void CheckWinner()
     {
-        Move? action = key switch {
-            "ArrowLeft" => Move.Left, "ArrowRight" => Move.Right, "ArrowUp" => Move.Rotate,
-            "ArrowDown" => Move.Down, "Space" => Move.Drop, "KeyP" => Move.Pause, _ => null };
-        if (action.HasValue) { Act(action.Value); StateHasChanged(); }
+        if (winner.HasValue || target <= 0) return;
+        if (games[0].Lines >= target) winner = 1;
+        else if (games[1].Lines >= target) winner = 2;
     }
-    private string?[] BoardView()
+
+    private void ResetTimers() => lasts[0] = lasts[1] = Stopwatch.GetTimestamp();
+
+    private void Restart()
+    {
+        (best, message) = Records.Update(Math.Max(games[0].Score, games[1].Score));
+        games = [NewGame(), NewGame()];
+        winner = null;
+        ResetTimers();
+    }
+
+    private void Toggle()
+    {
+        Act(0, Move.Pause);
+        Act(1, Move.Pause);
+    }
+
+    [JSInvokable]
+    public void Input(string player, string move)
+    {
+        if (winner.HasValue) return;
+        if (move == "Pause") { Toggle(); StateHasChanged(); return; }
+        Move? action = move switch
+        {
+            "Left" => Move.Left,
+            "Right" => Move.Right,
+            "Rotate" => Move.Rotate,
+            "Down" => Move.Down,
+            "Drop" => Move.Drop,
+            _ => null
+        };
+        if (action is not Move a) return;
+        Act(player == "1" ? 0 : 1, a);
+        StateHasChanged();
+    }
+
+    private string? Overlay(Game game, int id) =>
+        winner == id ? "获胜" :
+        winner != null ? "失败" :
+        game.Phase == Phase.Over ? "游戏结束" :
+        game.Phase == Phase.Paused ? "已暂停" :
+        null;
+
+    private string?[] BoardView(Game game)
     {
         var result = new string?[Game.Width * Game.Height];
         for (int y = 0; y < Game.Height; y++)
         for (int x = 0; x < Game.Width; x++)
         {
-            var color = game.Cell(x,y)?.ToString();
+            var color = game.Cell(x, y)?.ToString();
             if (color != null && game.ClearingRows.Contains(y)) color += " clearing";
             result[y * Game.Width + x] = color;
         }
         if (game.Phase != Phase.Over && !game.IsClearing)
-            foreach (var (x,y) in game.Active.Cells()) result[y * Game.Width + x] = game.Active.Shape.ToString();
+            foreach (var (x, y) in game.Active.Cells()) result[y * Game.Width + x] = game.Active.Shape.ToString();
         return result;
     }
-    private string?[] Preview()
+
+    private string?[] Preview(Game game)
     {
         var result = new string?[16];
-        foreach (var (x,y) in new Piece(game.Next,0,0).Cells()) result[y * 4 + x] = game.Next.ToString();
+        foreach (var (x, y) in new Piece(game.Next, 0, 0).Cells()) result[y * 4 + x] = game.Next.ToString();
         return result;
     }
+
     public async ValueTask DisposeAsync()
     {
         stop.Cancel();
