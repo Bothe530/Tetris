@@ -124,11 +124,15 @@
         if (game.Score != before) (best, message) = Records.Update(game.Score);
         if (move is Move.Pause or Move.Drop) ResetTimers();
         if (!wasClearing && game.IsClearing) clearStarts[p] = Stopwatch.GetTimestamp();
+        CheckWinner();
     }
 
     private void CheckWinner()
     {
-        if (winner.HasValue || target <= 0) return;
+        if (winner.HasValue) return;
+        if (games[0].Phase == Phase.Over) { winner = 2; return; }
+        if (games[1].Phase == Phase.Over) { winner = 1; return; }
+        if (target <= 0) return;
         if (games[0].Lines >= target) winner = 1;
         else if (games[1].Lines >= target) winner = 2;
     }
