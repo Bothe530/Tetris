@@ -1,0 +1,33 @@
+@code {
+    private Mode mode = Mode.Menu;
+
+    private enum Mode { Menu, Single, Double, Ai }
+
+    private void BackToMenu() => mode = Mode.Menu;
+}
+
+@if (mode == Mode.Menu)
+{
+    <main class="menu">
+        <h1>俄罗斯方块</h1>
+        <button @onclick="() => mode = Mode.Single">单人模式</button>
+        <button @onclick="() => mode = Mode.Double">双人对战</button>
+        <button @onclick="() => mode = Mode.Ai">AI 对战（敬请期待）</button>
+    </main>
+}
+else if (mode == Mode.Single)
+{
+    <Play OnExit="BackToMenu" />
+}
+else if (mode == Mode.Double)
+{
+    <DoublePlay OnExit="BackToMenu" />
+}
+else
+{
+    <main class="menu">
+        <h1>AI 对战</h1>
+        <p>敬请期待，即将上线。</p>
+        <button @onclick="BackToMenu">返回菜单</button>
+    </main>
+}
