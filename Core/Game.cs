@@ -101,7 +101,12 @@ public sealed class Game
         }
         int cleared = ClearingRows.Count;
         for (int row = 0; row <= dest; row++)
-        for (int x = 0; x < Width; x++) board[row,x] = null;
+        {
+            for (int x = 0; x < Width; x++) 
+            {
+                board[row,x] = null;
+            }
+        }
         Lines += cleared;
         Score += scoring.Points(cleared);
         ClearingRows = Array.Empty<int>();

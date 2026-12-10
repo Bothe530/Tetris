@@ -1,0 +1,254 @@
+@implements IAsyncDisposable
+@inject Records Records
+@inject IJSRuntime JS
+<main @ref="surface" tabindex="0" class="duel">
+    <header>
+        <h1>俄罗斯方块 · AI 对战</h1>
+        <label class="target">先消 <input type="number" min="1" @bind="target" /> 行获胜</label>
+        <button @onclick="Restart">重新开始</button>
+        <button @onclick="OnExit">返回菜单</button>
+    </header>
+
+    <section class="players">
+        @for (int p = 0; p < games.Length; p++)
+        {
+            var game = games[p];
+            var id = p + 1;
+            <div class="player">
+                <h2>@names[p]</h2>
+                <div class="arena">
+                    <div class="board" aria-label="12 列 16 行棋盘">
+                        @foreach (var color in BoardView(game))
+                        {
+                            <i class="@color"></i>
+                        }
+                    </div>
+                    @if (Overlay(game, id) is string text)
+                    {
+                        <div class="overlay">@text</div>
+                    }
+                </div>
+                <div class="meta">
+                    <small>下一个方块</small>
+                    <div class="preview">
+                        @foreach (var color in Preview(game))
+                        {
+                            <i class="@color"></i>
+                        }
+                    </div>
+                    <small>得分 · HEX</small><strong>0x@(game.Score.ToString("X"))</strong>
+                    <small>等级</small><b>@game.Level</b>
+                    <small>已消行 / @target 行</small><b>@game.Lines</b>
+                </div>
+            </div>
+        }
+    </section>
+
+    <footer>玩家：← → 移动　↑ 旋转　↓ 下落　空格 落底　P 暂停　｜　AI 自动操作</footer>
+    @if (message.Length > 0) { <p role="status">@message</p> }
+</main>
+
+@code {
+    [Parameter] public EventCallback OnExit { get; set; }
+    private Game[] games = [NewGame(), NewGame()];
+    private string[] names = ["玩家", "AI"];
+    private long[] lasts = new long[2];
+    private long[] clearStarts = new long[2];
+    private int target = 10;
+    private int? winner;
+    private ElementReference surface;
+    private DotNetObjectReference<AiPlay>? handle;
+    private readonly CancellationTokenSource stop = new();
+    private Task? loop;
+    private long best;
+    private string message = "";
+    private const int ClearDelayMs = 300;
+    private const int AiStepMs = 400;      // AI 每步最小间隔，控制落子节奏
+    private long aiMoveLast;              // AI 上次动作时间戳
+
+    // —— AI 规划状态（索引 1）——
+    private Piece? aiPlanPiece;   // 当前计划对应的方块
+    private int aiTargetRotation; // 目标旋转
+    private int aiTargetX;        // 目标列
+
+    private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1, int.MaxValue)), new StandardScore());
+
+    protected override void OnInitialized() => (best, message) = Records.Update(0);
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        handle = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("tetrisKeysAi", surface, handle);
+        ResetTimers();
+        loop = RunClock();
+    }
+
+    private async Task RunClock()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop.Token))
+            {
+                if (winner.HasValue) continue;
+                bool changed = false;
+                changed |= Tick(0);   // 玩家：重力下落
+                changed |= AiTick();  // AI：自动决策 + 执行
+                if (changed) StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+
+    // 玩家（索引 0）的重力计时
+    private bool Tick(int p)
+    {
+        if (ResolveClearing(p)) return true;
+        var game = games[p];
+        if (game.Phase != Phase.Playing || Stopwatch.GetElapsedTime(lasts[p]).TotalMilliseconds < game.IntervalMs) return false;
+        lasts[p] = Stopwatch.GetTimestamp();
+        Act(p, Move.Down);
+        return true;
+    }
+
+    // AI（索引 1）：每个新方块规划一次，随后按 AiStepMs 节奏逐步执行
+    private bool AiTick()
+    {
+        const int p = 1;
+        if (ResolveClearing(p)) return true;
+        var game = games[p];
+        if (game.Phase != Phase.Playing) return false;
+
+        if (aiPlanPiece is not Piece planned || planned != game.Active)
+        {
+            (aiTargetRotation, aiTargetX) = AiSolver.BestMove(game);
+            aiPlanPiece = game.Active;
+        }
+
+        // 节流：模拟真人操作节奏，避免瞬间落子
+        if (Stopwatch.GetElapsedTime(aiMoveLast).TotalMilliseconds < AiStepMs) return false;
+        aiMoveLast = Stopwatch.GetTimestamp();
+
+        var active = game.Active;
+        if (active.Rotation != aiTargetRotation) Act(p, Move.Rotate);
+        else if (active.X < aiTargetX) Act(p, Move.Right);
+        else if (active.X > aiTargetX) Act(p, Move.Left);
+        else Act(p, Move.Drop);
+        return true;
+    }
+
+    // 双方通用的消行结算（动画延迟到点后真正消除）
+    private bool ResolveClearing(int p)
+    {
+        var game = games[p];
+        if (!game.IsClearing) return false;
+        if (Stopwatch.GetElapsedTime(clearStarts[p]).TotalMilliseconds < ClearDelayMs) return false;
+        long before = game.Score;
+        game.ClearLines();
+        if (game.Score != before) (best, message) = Records.Update(game.Score);
+        lasts[p] = Stopwatch.GetTimestamp();
+        CheckWinner();
+        return true;
+    }
+
+    private void Act(int p, Move move)
+    {
+        var game = games[p];
+        bool wasClearing = game.IsClearing;
+        long before = game.Score;
+        game.Apply(move);
+        if (game.Score != before) (best, message) = Records.Update(game.Score);
+        if (move is Move.Pause or Move.Drop) lasts[p] = Stopwatch.GetTimestamp();
+        if (!wasClearing && game.IsClearing) clearStarts[p] = Stopwatch.GetTimestamp();
+        CheckWinner();
+    }
+
+    private void CheckWinner()
+    {
+        if (winner.HasValue) return;
+        if (games[0].Phase == Phase.Over) { winner = 2; return; }
+        if (games[1].Phase == Phase.Over) { winner = 1; return; }
+        if (target <= 0) return;
+        if (games[0].Lines >= target) winner = 1;
+        else if (games[1].Lines >= target) winner = 2;
+    }
+
+    private void ResetTimers()
+    {
+        lasts[0] = lasts[1] = Stopwatch.GetTimestamp();
+        aiMoveLast = Stopwatch.GetTimestamp();
+    }
+
+    private void Restart()
+    {
+        (best, message) = Records.Update(Math.Max(games[0].Score, games[1].Score));
+        games = [NewGame(), NewGame()];
+        winner = null;
+        aiPlanPiece = null;
+        ResetTimers();
+    }
+
+    private void Toggle()
+    {
+        Act(0, Move.Pause);
+        Act(1, Move.Pause);
+    }
+
+    // 人类玩家输入（tetrisKeysAi 回传按键）
+    [JSInvokable]
+    public void Input(string key)
+    {
+        if (winner.HasValue) return;
+        if (key == "KeyP") { Toggle(); StateHasChanged(); return; }
+        Move? action = key switch
+        {
+            "ArrowLeft" => Move.Left,
+            "ArrowRight" => Move.Right,
+            "ArrowUp" => Move.Rotate,
+            "ArrowDown" => Move.Down,
+            "Space" => Move.Drop,
+            _ => null
+        };
+        if (action is not Move a) return;
+        Act(0, a);
+        StateHasChanged();
+    }
+
+    private string? Overlay(Game game, int id) =>
+        winner == id ? "获胜" :
+        winner != null ? "失败" :
+        game.Phase == Phase.Over ? "游戏结束" :
+        game.Phase == Phase.Paused ? "已暂停" :
+        null;
+
+    private string?[] BoardView(Game game)
+    {
+        var result = new string?[Game.Width * Game.Height];
+        for (int y = 0; y < Game.Height; y++)
+        for (int x = 0; x < Game.Width; x++)
+        {
+            var color = game.Cell(x, y)?.ToString();
+            if (color != null && game.ClearingRows.Contains(y)) color += " clearing";
+            result[y * Game.Width + x] = color;
+        }
+        if (game.Phase != Phase.Over && !game.IsClearing)
+            foreach (var (x, y) in game.Active.Cells()) result[y * Game.Width + x] = game.Active.Shape.ToString();
+        return result;
+    }
+
+    private string?[] Preview(Game game)
+    {
+        var result = new string?[16];
+        foreach (var (x, y) in new Piece(game.Next, 0, 0).Cells()) result[y * 4 + x] = game.Next.ToString();
+        return result;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        stop.Cancel();
+        if (loop != null) await loop;
+        stop.Dispose();
+        handle?.Dispose();
+    }
+}
