@@ -1,5 +1,5 @@
 @implements IAsyncDisposable
-@inject Records Records
+@inject GameRecords Records
 @inject IJSRuntime JS
 <main @ref="surface" tabindex="0" class="duel">
     <header>
@@ -8,6 +8,8 @@
         <button @onclick="Restart">重新开始</button>
         <button @onclick="OnExit">返回菜单</button>
     </header>
+
+    <p>双人模式最高分 · HEX：<strong>0x@(best.ToString("X"))</strong></p>
 
     <section class="players">
         @for (int p = 0; p < games.Length; p++)
@@ -66,7 +68,7 @@
 
     private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1, int.MaxValue)), new StandardScore());
 
-    protected override void OnInitialized() => (best, message) = Records.Update(0);
+    protected override void OnInitialized() => (best, message) = Records.Update(GameMode.Double, 0);
 
     protected override async Task OnAfterRenderAsync(bool first)
     {
@@ -102,7 +104,7 @@
             {
                 long before = game.Score;
                 game.ClearLines();
-                if (game.Score != before) (best, message) = Records.Update(game.Score);
+                if (game.Score != before) (best, message) = Records.Update(GameMode.Double, games[0].Score, games[1].Score);
                 lasts[p] = Stopwatch.GetTimestamp();
                 CheckWinner();
                 return true;
@@ -121,7 +123,7 @@
         bool wasClearing = game.IsClearing;
         long before = game.Score;
         game.Apply(move);
-        if (game.Score != before) (best, message) = Records.Update(game.Score);
+        if (game.Score != before) (best, message) = Records.Update(GameMode.Double, games[0].Score, games[1].Score);
         if (move is Move.Pause or Move.Drop) ResetTimers();
         if (!wasClearing && game.IsClearing) clearStarts[p] = Stopwatch.GetTimestamp();
         CheckWinner();
@@ -141,7 +143,7 @@
 
     private void Restart()
     {
-        (best, message) = Records.Update(Math.Max(games[0].Score, games[1].Score));
+        (best, message) = Records.Update(GameMode.Double, games[0].Score, games[1].Score);
         games = [NewGame(), NewGame()];
         winner = null;
         ResetTimers();

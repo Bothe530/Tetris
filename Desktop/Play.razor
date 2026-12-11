@@ -1,5 +1,5 @@
 @implements IAsyncDisposable
-@inject Records Records
+@inject GameRecords Records
 @inject IJSRuntime JS
 <main @ref="surface" tabindex="0">
 <header><h1>俄罗斯方块</h1><button @onclick="Restart">重新开始</button><button @onclick="OnExit">返回菜单</button></header>
@@ -40,7 +40,7 @@
     private string message = "";
     private const int ClearDelayMs = 300;
     private static Game NewGame() => new(new RandomPieces((uint)Random.Shared.Next(1,int.MaxValue)), new StandardScore());
-    protected override void OnInitialized() => (best, message) = Records.Update(0);
+    protected override void OnInitialized() => (best, message) = Records.Update(GameMode.Single, 0);
     protected override async Task OnAfterRenderAsync(bool first)
     {
         if (!first) return;
@@ -62,7 +62,7 @@
                     {
                         long before = game.Score;
                         game.ClearLines();
-                        if (game.Score != before) (best, message) = Records.Update(game.Score);
+                        if (game.Score != before) (best, message) = Records.Update(GameMode.Single, game.Score);
                         last = Stopwatch.GetTimestamp();
                         StateHasChanged();
                     }
@@ -78,7 +78,7 @@
     }
     private void Restart()
     {
-        (best, message) = Records.Update(game.Score);
+        (best, message) = Records.Update(GameMode.Single, game.Score);
         game = NewGame();
         last = Stopwatch.GetTimestamp();
     }
@@ -88,7 +88,7 @@
         bool wasClearing = game.IsClearing;
         long before = game.Score;
         game.Apply(move);
-        if (game.Score != before) (best, message) = Records.Update(game.Score);
+        if (game.Score != before) (best, message) = Records.Update(GameMode.Single, game.Score);
         if (move is Move.Pause or Move.Drop) last = Stopwatch.GetTimestamp();
         if (!wasClearing && game.IsClearing) clearStart = Stopwatch.GetTimestamp();
     }
