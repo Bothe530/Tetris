@@ -48,10 +48,12 @@
 
     <footer>玩家：← → 移动　↑ 旋转　↓ 下落　空格 落底　P 暂停　｜　AI 自动操作</footer>
     @if (message.Length > 0) { <p role="status">@message</p> }
+<ScoreBoard Mode="GameMode.Ai" RoundId="roundId" Finished="winner.HasValue" PlayerScore="games[0].Score" OpponentScore="games[1].Score" />
 </main>
 
 @code {
     [Parameter] public EventCallback OnExit { get; set; }
+    private Guid roundId = Guid.NewGuid();
     private Game[] games = [NewGame(), NewGame()];
     private string[] names = ["玩家", "AI"];
     private long[] lasts = new long[2];
@@ -96,7 +98,7 @@
                 if (winner.HasValue) continue;
                 bool changed = false;
                 changed |= Tick(0);   // 玩家：重力下落
-                changed |= AiTick();  // AI：自动决策 + 执行
+                if (!winner.HasValue) changed |= AiTick();  // AI：自动决策 + 执行
                 if (changed) StateHasChanged();
             }
         }
@@ -185,6 +187,7 @@
     private void Restart()
     {
         (best, message) = Records.Update(GameMode.Ai, games[0].Score, games[1].Score);
+        roundId = Guid.NewGuid();
         games = [NewGame(), NewGame()];
         winner = null;
         aiPlanPiece = null;

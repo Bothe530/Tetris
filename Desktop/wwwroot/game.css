@@ -54,3 +54,9 @@ h2 { margin: 0; font-size: 20px; }
 .menu h1 { margin: 0 0 8px; }
 .menu button { width: 100%; font-size: 18px; padding: 14px; }
 .menu p { color: #acc2c6; }
+
+.score-history { margin-top: 24px; overflow-x: auto; }
+.score-history p { color: #acc2c6; }
+.score-history button { margin: 6px 6px 6px 0; }
+.score-history table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.score-history th, .score-history td { padding: 8px; text-align: left; border-bottom: 1px solid #486564; }
