@@ -27,10 +27,12 @@
 <button disabled="@(game.Phase == Phase.Over)" @onclick="Toggle">@(game.Phase == Phase.Paused ? "继续" : "暂停")</button></aside></section>
 <footer>← → 移动　 ↑ 旋转　 ↓ 加速下落　 空格 落到底　 P 暂停</footer>
 @if (message.Length > 0) { <p role="status">@message</p> }
+<ScoreBoard Mode="GameMode.Single" RoundId="roundId" Finished="game.Phase == Phase.Over" PlayerScore="game.Score" OpponentScore="0" />
 </main>
 
 @code {
     [Parameter] public EventCallback OnExit { get; set; }
+    private Guid roundId = Guid.NewGuid();
     private Game game = NewGame();
     private ElementReference surface;
     private DotNetObjectReference<Play>? handle;
@@ -79,6 +81,7 @@
     private void Restart()
     {
         (best, message) = Records.Update(GameMode.Single, game.Score);
+        roundId = Guid.NewGuid();
         game = NewGame();
         last = Stopwatch.GetTimestamp();
     }
