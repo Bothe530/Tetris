@@ -1,0 +1,50 @@
+@inject ScoreHistory History
+<div class="score-history">
+    <h2>历史成绩与排行榜</h2>
+    <p>仅统计已结束对局；双人分别计分，AI 分数不入榜。分数以十六进制显示。</p>
+    <button @onclick="ShowTop">排行榜前 20</button>
+    <button @onclick="ShowLatest">最近 20 条</button>
+    <button @onclick="Refresh">刷新 / 重试保存</button>
+    @if (result.Message.Length > 0) { <p role="status">@result.Message</p> }
+    <h3>@(latest ? "最近成绩" : "排行榜")</h3>
+    @if (result.Entries.Count == 0 && result.Message.Length == 0) { <p>暂无已结束对局。</p> }
+    @if (result.Entries.Count > 0)
+    {
+        <table>
+            <thead><tr><th>@(latest ? "序号" : "排名")</th><th>玩家</th><th>得分 · HEX</th><th>结束时间（UTC）</th></tr></thead>
+            <tbody>
+                @for (var i = 0; i < result.Entries.Count; i++)
+                {
+                    var row = result.Entries[i];
+                    <tr><td>@(i + 1)</td><td>玩家 @row.Player</td><td>0x@(row.Score.ToString("X"))</td><td>@row.FinishedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    [Parameter] public GameMode Mode { get; set; }
+    [Parameter] public Guid RoundId { get; set; }
+    [Parameter] public bool Finished { get; set; }
+    [Parameter] public long PlayerScore { get; set; }
+    [Parameter] public long OpponentScore { get; set; }
+    private Guid? completed;
+    private bool loaded, latest;
+    private HistoryResult result = new(Array.Empty<ScoreEntry>(), "", 0);
+
+    protected override void OnParametersSet()
+    {
+        if (Finished && completed != RoundId)
+        {
+            result = History.Complete(RoundId, Mode, PlayerScore, OpponentScore);
+            completed = RoundId;
+            latest = false;
+            loaded = true;
+        }
+        else if (!loaded) Refresh();
+    }
+    private void Refresh() { result = History.Query(Mode, latest); loaded = true; }
+    private void ShowTop() { latest = false; Refresh(); }
+    private void ShowLatest() { latest = true; Refresh(); }
+}

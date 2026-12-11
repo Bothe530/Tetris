@@ -48,10 +48,12 @@
 
     <footer>玩家1：A D 移动　W 旋转　S 下落　C 落底　｜　玩家2：← → 移动　↑ 旋转　↓ 下落　空格 落底　｜　P 暂停</footer>
     @if (message.Length > 0) { <p role="status">@message</p> }
+<ScoreBoard Mode="GameMode.Double" RoundId="roundId" Finished="winner.HasValue" PlayerScore="games[0].Score" OpponentScore="games[1].Score" />
 </main>
 
 @code {
     [Parameter] public EventCallback OnExit { get; set; }
+    private Guid roundId = Guid.NewGuid();
     private Game[] games = [NewGame(), NewGame()];
     private string[] names = ["玩家 1", "玩家 2"];
     private long[] lasts = new long[2];
@@ -88,7 +90,7 @@
             {
                 if (winner.HasValue) continue;
                 bool changed = false;
-                for (int p = 0; p < games.Length; p++) changed |= Tick(p);
+                for (int p = 0; p < games.Length && !winner.HasValue; p++) changed |= Tick(p);
                 if (changed) StateHasChanged();
             }
         }
@@ -144,6 +146,7 @@
     private void Restart()
     {
         (best, message) = Records.Update(GameMode.Double, games[0].Score, games[1].Score);
+        roundId = Guid.NewGuid();
         games = [NewGame(), NewGame()];
         winner = null;
         ResetTimers();
