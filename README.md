@@ -1,4 +1,4 @@
-# 俄罗斯方块 · 单人初版
+# 俄罗斯方块 · 单人 / 双人 / AI 对战
 
 ## 运行
 使用 C#、.NET 10 和 Blazor 本地交互界面。Windows、Linux 或 macOS 均可使用带键盘的现代浏览器游玩。游戏运行在本机，无需外部游戏服务。
@@ -28,9 +28,27 @@ dotnet publish Desktop -c Release -p:UseAppHost=false -o publish
 ## 结构与扩展位置
 - Core/Game.cs 只处理游戏状态与规则。Apply(Move) 是按键和时钟共用的动作入口。Copy() 复制棋盘、活动方块、统计量及随机源状态，可供以后模拟落点。
 - Core/Pieces.cs 中 IScoreRule 是计分策略，通过 Game 构造函数传入。默认 StandardScore 使用线性计分。策略须无状态。IPieceSource 封装方块生成，实现 Next 和独立的 Copy 即可替换生成器。单元测试用固定方块源复现指定局面。
-- Desktop/Play.razor 将输入转换为动作，驱动时钟，读取状态绘制棋盘。Core 没有界面依赖。每个打开的页面独立游戏，本机同一服务进程内共享最高分。
-- Core/Records.cs 在得分变化时保存纪录。Windows 路径为 %LOCALAPPDATA%\TetrisCourse\highscore.xml，其他平台位于当前用户的 LocalApplicationData 下。XML 保存十进制整数，与界面格式独立。
+- Desktop/Play.razor 将输入转换为动作，驱动时钟，读取状态绘制棋盘。Core 没有界面依赖。每个打开的页面独立游戏，本机同一服务进程内共享各模式对应的最高分服务。
+- Core/Records.cs 负责单个 XML 纪录的读写和异常恢复；Core/GameRecords.cs 按游戏模式分开保存纪录。具体路径与规则见下方“各模式最高分”。
 - Tests 包含核心规则、深复制和 XML 异常恢复测试。
 
 ## 异常演示
 先取得分数，关闭程序，修改 highscore.xml 为损坏的 XML，再启动。应看到文件损坏提示，仍可操作棋盘。下次取得正分时会重建有效纪录。文件缺失时从 0 开始；文件被独占或目录不可写时保留会话内纪录，并在下次得分或重开时重试。若写入权限一直未恢复，退出进程会失去尚未保存的纪录。
+
+## 各模式最高分
+
+三个模式均在进入页面时读取本地 XML，得分变化时更新最高分，刷新或重启后仍保留。界面显示十六进制，XML 保存十进制整数，例如 `<HighScore>200</HighScore>` 对应 `0xC8`。
+
+| 模式 | 统计规则 | 文件 |
+| --- | --- | --- |
+| 单人 | 单局得分的历史最高值 | highscore.xml |
+| 双人 | 两位玩家各自单局得分中的历史最高值，不相加、不区分玩家身份 | highscore-double.xml |
+| AI 对战 | 仅人类玩家的单局得分，忽略 AI 得分 | highscore-ai.xml |
+
+Windows 文件夹：`%LOCALAPPDATA%\TetrisCourse`。其他平台使用运行程序的用户的 `LocalApplicationData/TetrisCourse`。文件保存在运行 .NET 服务的计算机上；本机启动时就是本机文件，不是浏览器缓存。
+
+旧 `highscore.xml` 原样保留并继续作为单人纪录。旧版本可能已混入双人或 AI 分数，旧文件没有模式信息，无法自动拆分历史来源。另两个模式首次使用时从 0 开始；首次取得正分才创建对应文件。
+
+文件缺失时从 0 开始。XML 损坏时显示提示，下一次正分会重建文件。读写失败时保留会话内最高分，并在后续得分或重新开始时重试；未成功保存前退出进程会丢失尚未写入的纪录。各模式的文件和异常互不混用。
+
+验证：分别在三个模式取得分数，关闭程序，再启动并逐个进入模式，检查最高分与三个 XML 文件一致。AI 对战中 AI 得分超过玩家时，玩家最高分不应被 AI 覆盖。
