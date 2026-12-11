@@ -61,7 +61,15 @@ public interface IScoreRule
 }
 public sealed class StandardScore : IScoreRule
 {
-    public int Points(int rows) => 100 * rows;
+    public int Points(int rows) => rows switch
+    {
+        0 => 0,
+        1 => 100,
+        2 => 300,
+        3 => 500,
+        4 => 800,
+        _ => throw new ArgumentOutOfRangeException(nameof(rows))
+    };
 }
 
 public readonly record struct Piece(Shape Shape, int X, int Y, int Rotation = 0)

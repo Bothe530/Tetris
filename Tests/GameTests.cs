@@ -58,7 +58,7 @@ public class GameTests
         var game = Start();
         FillPair(game);
         Assert.Equal(2, game.Lines);
-        Assert.Equal(200, game.Score);
+        Assert.Equal(300, game.Score);
         for (int y = 0; y < Game.Height; y++)
         for (int x = 0; x < Game.Width; x++) Assert.Null(game.Cell(x,y));
     }
@@ -81,6 +81,32 @@ public class GameTests
         Assert.Equal(2, game.Level);
         Assert.True(game.IntervalMs < initial);
     }
+    [Fact] public void ScoringUsesLevelBeforeClearAndSettlesOnlyOnce()
+    {
+        var game = Start();
+        for (int i = 0; i < 5; i++) FillPair(game);
+        Assert.Equal(10, game.Lines);
+        Assert.Equal(2, game.Level);
+        Assert.Equal(1500, game.Score);
+        FillPair(game);
+        Assert.Equal(2100, game.Score);
+        game.ClearLines();
+        Assert.Equal(2100, game.Score);
+        var copy = game.Copy();
+        FillPair(copy);
+        Assert.Equal(2700, copy.Score);
+        Assert.Equal(2100, game.Score);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 100)]
+    [InlineData(2, 300)]
+    [InlineData(3, 500)]
+    [InlineData(4, 800)]
+    public void StandardScoreRewardsMultipleRows(int rows, int expected)
+        => Assert.Equal(expected, new StandardScore().Points(rows));
+
     [Fact] public void PauseFreezesGravityAndInput()
     {
         var game = Start();
@@ -129,7 +155,7 @@ public class GameTests
         game.ClearLines();
         Assert.False(game.IsClearing);
         Assert.Equal(2, game.Lines);
-        Assert.Equal(200, game.Score);
+        Assert.Equal(300, game.Score);
     }
 
     [Fact] public void SevenBagDealsEveryShapeOncePerRound()
