@@ -9,7 +9,7 @@
         <button @onclick="OnExit">返回菜单</button>
     </header>
 
-    <p>AI 对战最高分（玩家） · HEX：<strong>0x@(best.ToString("X"))</strong></p>
+    <p>AI 对战最高分（玩家）：<strong>@(best.ToString("D8"))</strong></p>
 
     <section class="players">
         @for (int p = 0; p < games.Length; p++)
@@ -38,7 +38,7 @@
                             <i class="@color"></i>
                         }
                     </div>
-                    <small>得分 · HEX</small><strong>0x@(game.Score.ToString("X"))</strong>
+                    <small>得分</small><strong>@(game.Score.ToString("D8"))</strong>
                     <small>等级</small><b>@game.Level</b>
                     <small>已消行 / @target 行</small><b>@game.Lines</b>
                 </div>

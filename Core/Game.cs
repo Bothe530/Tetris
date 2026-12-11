@@ -107,8 +107,8 @@ public sealed class Game
                 board[row,x] = null;
             }
         }
+        Score += (long)scoring.Points(cleared) * Level;
         Lines += cleared;
-        Score += scoring.Points(cleared);
         ClearingRows = Array.Empty<int>();
         Spawn();
     }

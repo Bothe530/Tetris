@@ -1,7 +1,7 @@
 @inject ScoreHistory History
 <div class="score-history">
     <h2>历史成绩与排行榜</h2>
-    <p>仅统计已结束对局；双人分别计分，AI 分数不入榜。分数以十六进制显示。</p>
+    <p>仅统计已结束对局；双人分别计分，AI 分数不入榜。分数以十进制显示，不足 8 位补零。</p>
     <button @onclick="ShowTop">排行榜前 20</button>
     <button @onclick="ShowLatest">最近 20 条</button>
     <button @onclick="Refresh">刷新 / 重试保存</button>
@@ -11,12 +11,12 @@
     @if (result.Entries.Count > 0)
     {
         <table>
-            <thead><tr><th>@(latest ? "序号" : "排名")</th><th>玩家</th><th>得分 · HEX</th><th>结束时间（UTC）</th></tr></thead>
+            <thead><tr><th>@(latest ? "序号" : "排名")</th><th>玩家</th><th>得分</th><th>结束时间（UTC）</th></tr></thead>
             <tbody>
                 @for (var i = 0; i < result.Entries.Count; i++)
                 {
                     var row = result.Entries[i];
-                    <tr><td>@(i + 1)</td><td>玩家 @row.Player</td><td>0x@(row.Score.ToString("X"))</td><td>@row.FinishedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")</td></tr>
+                    <tr><td>@(i + 1)</td><td>玩家 @row.Player</td><td>@(row.Score.ToString("D8"))</td><td>@row.FinishedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")</td></tr>
                 }
             </tbody>
         </table>
